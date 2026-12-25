@@ -24,8 +24,10 @@ const fragmentShader = `
  varying vec3 side;
  void main(){
    vec2 p=(abs(v-.5)-.5)*vec2(1.,1.55)+.042;
-   float edge=length(max(p,0.))-.042;
-   if(edge>0.&&abs(side.z)>.5) discard;
+   // Geometry determines multisample coverage. A hard discard here would
+   // erase the partially covered samples around the rounded corners.
+   float edge=length(max(p,0.))+min(max(p.x,p.y),0.)-.042;
+   float aa=clamp(.65*fwidth(edge),.0001,.018);
    bool front=side.z>.5;
    vec2 uv=front?v:vec2(1.-v.x,v.y);
    if(!front && invertFace>0.)uv=1.-uv;
@@ -41,7 +43,8 @@ const fragmentShader = `
      col=col*.93+gold*(reflection*.17*gloss+spec*.39*foil);
      col+=vec3(.026,.032,.046)*spec;
    }
-   if(edge>-.006)col=foil*(.74+spec*.5+gloss*.46);
+   float border=smoothstep(-.006-aa,-.006+aa,edge);
+   col=mix(col,foil*(.74+spec*.5+gloss*.46),border);
    if(abs(side.z)<.5)col=foil*(.55+.42*abs(side.y));
    float rim=exp(min(0.,edge)*76.);
    col=col*power+rim*(.08+.56*facing+.46*flash)*reflection;
@@ -54,7 +57,7 @@ export async function setup(host, onFail) {
   const canvas = document.createElement('canvas')
   const context = canvas.getContext('webgl2', {
     alpha: true,
-    antialias: false,
+    antialias: true,
     powerPreference: 'high-performance',
   })
   if (!context) throw Error('WebGL2 unavailable')
@@ -62,7 +65,7 @@ export async function setup(host, onFail) {
     canvas,
     context,
     alpha: true,
-    antialias: false,
+    antialias: true,
   })
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(36, 1, 1, 4000)
@@ -88,7 +91,7 @@ export async function setup(host, onFail) {
   const geometry = new T.ExtrudeGeometry(outline, {
     depth: 1.8,
     bevelEnabled: false,
-    curveSegments: 6,
+    curveSegments: 10,
   })
   geometry.center()
   const cards = Array.from({ length: 10 }, (_, i) => {

@@ -109,13 +109,79 @@ function dateName(day) {
 function current() {
   return interpret(reading.cards[index])
 }
+// Keep one track per label. A second swipe during the fade replaces only
+// its destination, so the old caption can't reappear after a faster swipe.
+const captions = new Map()
+function stopCaptions() {
+  for (const track of captions.values()) track.animation.cancel()
+  captions.clear()
+}
+function caption(el, text, delay = 0) {
+  const track = captions.get(el)
+  if (reduce || !el.animate) {
+    track?.animation.cancel()
+    captions.delete(el)
+    el.textContent = text
+    return
+  }
+  if (track?.text === text || (!track && el.textContent === text)) return
+  if (track?.leaving && text !== el.textContent) {
+    track.text = text
+    return
+  }
+  const style = track && getComputedStyle(el)
+  const from = { opacity: style?.opacity ?? '1', transform: style?.transform ?? 'none' }
+  track?.animation.cancel()
+  const next = { text, leaving: false }
+  captions.set(el, next)
+  function enter(wait, start = { opacity: 0, transform: 'translateY(4px)' }) {
+    next.leaving = false
+    el.textContent = next.text
+    if (!next.text) {
+      captions.delete(el)
+      return
+    }
+    next.animation = el.animate(
+      [start, { opacity: 1, transform: 'translateY(0)' }],
+      {
+        duration: 345,
+        delay: wait,
+        easing: 'cubic-bezier(.2,.6,.3,1)',
+        fill: 'backwards',
+      },
+    )
+    next.animation.onfinish = () => {
+      if (captions.get(el) === next) captions.delete(el)
+    }
+  }
+  // Reverse a quick back-swipe from the current frame without blanking the title.
+  if (text === el.textContent) {
+    enter(0, from)
+    return
+  }
+  if (!el.textContent) {
+    enter(185 + delay)
+    return
+  }
+  next.leaving = true
+  next.animation = el.animate(
+    [from, { opacity: 0, transform: 'translateY(-2px)' }],
+    { duration: 190, delay, easing: 'ease-in-out', fill: 'both' },
+  )
+  next.animation.onfinish = () => {
+    if (captions.get(el) !== next) return
+    next.animation.cancel()
+    enter(0)
+  }
+}
 function paint(deal = false) {
   const home = view === 'home',
     cards = reading?.cards || EMPTY
+  const headline = $('#headline'), controls = $('#controls')
   document.body.classList.toggle('reading', !home)
-  let head, foot
   if (home) {
-    head = `<div class="line">${dateName(reading?.day)}</div><h1>Tarot hôm nay</h1><p class="sub">Dành cho <strong>Phùng Văn Quyền</strong></p>`
+    stopCaptions()
+    headline.innerHTML = `<div class="line">${dateName(reading?.day)}</div><h1>Tarot hôm nay</h1><p class="sub">Dành cho <strong>Phùng Văn Quyền</strong></p>`
     hit.setAttribute(
       'aria-label',
       error
@@ -124,7 +190,7 @@ function paint(deal = false) {
           ? 'Xem lại trải bài'
           : 'Rút bài hôm nay',
     )
-    foot = error
+    controls.innerHTML = error
       ? '<p class="message">Chưa thể kết nối.</p>'
       : '<svg class="phases" aria-hidden="true" viewBox="0 0 184 32"><path stroke="currentColor" stroke-width=".75" d="M0 16H29M155 16H184"/><g fill="currentColor"><path d="M30 16l3-2 3 2-3 2zm118 0 3-2 3 2-3 2z"/><path id="moons" d="M53 10a6 6 0 1 0 0 12q-7-6 0-12M73 8a8 8 0 0 0 0 16Z"/><circle cx="92" cy="16" r="9"/><use href="#moons" transform="translate(184 0) scale(-1 1)"/></g></svg>'
   } else {
@@ -133,8 +199,12 @@ function paint(deal = false) {
       all = opened.length === count
     const card = current(),
       position = positions(count)[index]
-    head = `<div class="line">Lá ${index + 1} / ${count} · ${position}</div><h1>${open ? card.name : 'Thông điệp hôm nay'}</h1>
-    <p class="sub">${open ? card.en + ' · ' + (card.reversed ? 'Ngược' : 'Xuôi') : deal ? 'Đang chia ' + count + ' lá bài…' : 'Dành cho Phùng Văn Quyền'}</p>`
+    const line = `Lá ${index + 1} / ${count} · ${position}`
+    const title = open ? card.name : 'Thông điệp hôm nay'
+    const sub = open
+      ? card.en + ' · ' + (card.reversed ? 'Ngược' : 'Xuôi')
+      : deal ? 'Đang chia ' + count + ' lá bài…' : 'Dành cho Phùng Văn Quyền'
+    const meaning = open ? card.meaning : ''
     hit.setAttribute(
       'aria-label',
       all
@@ -143,16 +213,22 @@ function paint(deal = false) {
           ? 'Đọc lời giải ' + card.name
           : 'Lật lá ' + (index + 1),
     )
-    const dots = cards
-      .map(
-        (_, i) =>
-          `<i class="${opened.includes(i) ? 'done ' : ''}${index === i ? 'active' : ''}"></i>`,
-      )
-      .join('')
-    foot = `<div class="progress" aria-hidden="true">${dots}</div><p class="message" aria-live="polite">${open ? card.meaning : ''}</p>`
+    if (!$('.progress')) {
+      headline.innerHTML = `<div class="line">${line}</div><h1>${title}</h1><p class="sub">${sub}</p>`
+      controls.innerHTML = `<div class="progress" aria-hidden="true">${'<i></i>'.repeat(count)}</div><p class="message" aria-live="polite">${meaning}</p>`
+    } else {
+      caption($('#headline .line'), line)
+      caption($('#headline h1'), title, 35)
+      caption($('#headline .sub'), sub, 55)
+      caption($('#controls .message'), meaning, 75)
+    }
+    const progress = $('.progress')
+    progress.style.setProperty('--index', index)
+    Array.from(progress.children).forEach((dot, i) => {
+      dot.classList.toggle('done', opened.includes(i))
+      dot.classList.toggle('active', index === i)
+    })
   }
-  $('#headline').innerHTML = head
-  $('#controls').innerHTML = foot
   scene(deal)
 }
 
@@ -235,7 +311,7 @@ function startReading() {
     dealTimer = setTimeout(() => {
       document.body.classList.remove('dealing')
       if (view === 'reading' && !opened.length) {
-        $('#headline .sub').textContent = 'Dành cho Phùng Văn Quyền'
+        caption($('#headline .sub'), 'Dành cho Phùng Văn Quyền')
       }
     }, 1890)
 }
@@ -371,6 +447,8 @@ async function panelTap(target) {
     if (reduce) {
       motion.stop()
       blockedUntil = 0
+      for (const [el, track] of captions) el.textContent = track.text
+      stopCaptions()
     }
     scene()
   } else if (guideIndex === 2) showFPS = !showFPS

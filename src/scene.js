@@ -1,4 +1,5 @@
 import { cosmos } from './cosmos.js'
+import { distance, spacing } from './rail.js'
 import {
   compactPhone,
   FrameBudget,
@@ -53,7 +54,7 @@ const fragmentShader = `
  }
 `
 
-export async function setup(host, onFail) {
+export async function setup(host, onFail, rail) {
   const canvas = document.createElement('canvas')
   const context = canvas.getContext('webgl2', {
     alpha: true,
@@ -136,9 +137,7 @@ export async function setup(host, onFail) {
     pointerY = 0,
     tiltX = 0,
     tiltY = 0,
-    burst = -5000,
-    drag = 0,
-    track = 0
+    burst = -5000
   let deviceX = 0,
     deviceY = 0
   const meter = document.querySelector('#meter')
@@ -146,6 +145,8 @@ export async function setup(host, onFail) {
   let starved = 0
   let pausedAt = 0
   let pausedTime = 0
+  let step = 0
+  let flipping = false
   function report() {
     const name = profiles[budget.level].name
     host.dataset.level = name
@@ -162,6 +163,7 @@ export async function setup(host, onFail) {
     h = host.clientHeight
     if (!w || !h) return
     unit = Math.min(w * 0.347, h * 0.332, 208)
+    step = spacing(w, h)
     camera.aspect = w / h
     camera.position.z = h / (2 * Math.tan(PI / 10))
     camera.updateProjectionMatrix()
@@ -189,13 +191,15 @@ export async function setup(host, onFail) {
   resize()
   // Reuse the five meshes nearest the current card, including the far end
   // of a ten-card spread, when gathering the cards back into the fan.
-  function fanStart() {
-    return Math.max(0, Math.min(state.index - 2, state.cards.length - 5))
+  function fanSlot(i) {
+    return state.open.length || state.index !== 0
+      ? distance(i, state.index, state.cards.length)
+      : i - 2
   }
   function poses(i, ms) {
     const flip = state.open.includes(i) ? PI : 0
     if (state.home) {
-      const j = i - fanStart() - 2,
+      const j = fanSlot(i),
         a = Math.abs(j)
       return [
         j * 0.345,
@@ -208,13 +212,15 @@ export async function setup(host, onFail) {
         1 - 0.12 * a,
       ]
     }
-    const j = i - state.index,
+    const j = distance(i, rail.position, state.cards.length),
       a = Math.abs(j)
     const size = Math.min(w * 0.46, h * 0.386, 238) / unit
+    // Compensate for perspective so the projected center follows the finger.
+    const z = -a * 0.4
     const target = [
-      j * 1.55,
+      (j * step * (1 - (z * unit) / camera.position.z)) / unit,
       -a * 0.16,
-      -a * 0.4,
+      z,
       -0.16 * j,
       flip - 0.23 * j,
       size,
@@ -265,7 +271,7 @@ export async function setup(host, onFail) {
     const smoothing = 1 - Math.exp(-Math.max(1, dt || 16) / 88)
     tiltX = reduce ? 0 : tiltX + (pointerX + deviceX - tiltX) * smoothing
     tiltY = reduce ? 0 : tiltY + (pointerY + deviceY - tiltY) * smoothing
-    track = reduce ? 0 : track + (drag - track) * smoothing
+    rail.sample(t)
     const age = reduce ? 2 : clamp((t - burst) / 1150)
     const pulse = age > 0 && age < 1 ? Math.sin(PI * age) ** 2 : 0
     const transit = deal ? Math.sin(PI * clamp(ms / 1890)) ** 2 : 0
@@ -282,14 +288,20 @@ export async function setup(host, onFail) {
       const i = c.index,
         m = c.mesh
       m.visible = home
-        ? i >= fanStart() && i < fanStart() + 5
+        ? i < Math.max(5, state.cards.length) && Math.abs(fanSlot(i)) <= 2
         : i < state.cards.length
       if (!m.visible) continue
       let dest = poses(i, ms)
       if (old[i] && ms < 620)
         dest[3] += 2 * PI * Math.round((old[i][3] - dest[3]) / (2 * PI))
       let k = ease(ms / (deal ? 365 : 620))
-      let pose = old[i] && k < 1 ? mix(old[i], dest, k) : dest
+      let pose = dest
+      if (old[i] && k < 1) {
+        if (flipping) {
+          // A flip rotates independently of the horizontal scroll position.
+          if (i === state.open.at(-1)) pose[4] -= PI * (1 - k)
+        } else pose = mix(old[i], dest, k)
+      }
       if (intro) {
         const fan = ease(
           (t -
@@ -305,7 +317,7 @@ export async function setup(host, onFail) {
       const lift = !deal && k < 1 ? Math.sin(PI * k) : 0
       m.scale.set(unit * scale, unit * scale * ratio, 1)
       m.position.set(
-        (x + track) * unit,
+        x * unit,
         (y + 0.019 * Math.sin(1.36 * time + i * 0.6) + lift * 0.065) * unit,
         (z + lift * 0.15) * unit,
       )
@@ -345,7 +357,7 @@ export async function setup(host, onFail) {
       }
     }
     last = t
-    if (!reduce && (!overlay.open || moving)) wake()
+    if (!reduce && (!overlay.open || moving || rail.spring)) wake()
     else pausedAt = t
   }
   function wake() {
@@ -354,6 +366,7 @@ export async function setup(host, onFail) {
   function fail() {
     if (disabled) return
     disabled = true
+    rail.wake = null
     ++generation
     observer.disconnect()
     cancelAnimationFrame(frame)
@@ -387,27 +400,33 @@ export async function setup(host, onFail) {
     deviceX = detail.x
     deviceY = detail.y
   })
-  let anchor = null
-  host.parentNode.addEventListener('pointerdown', (e) => {
-    if (e.target.id === 'hit') anchor = e.clientX
-  })
+  rail.wake = wake
   host.parentNode.addEventListener('pointermove', (e) => {
+    if (!state.home && (e.buttons || e.pointerType === 'touch')) return
     const rect = host.getBoundingClientRect()
-    if (anchor != null && !state.home)
-      drag = Math.max(-0.65, Math.min(0.65, (e.clientX - anchor) / unit))
     pointerX = (e.clientX - rect.left) / w - 0.5
     pointerY = (e.clientY - rect.top) / h - 0.5
   })
   for (const evt of ['pointerleave', 'pointerup', 'pointercancel'])
     host.parentNode.addEventListener(evt, () => {
-      anchor = null
-      drag = 0
       pointerX = pointerY = 0
     })
   host.append(canvas)
   host.classList.add('cosmic')
   return function update(next) {
     if (disabled) return
+    if (
+      !state.home &&
+      !next.home &&
+      state.cards === next.cards &&
+      state.open === next.open &&
+      state.reduce === next.reduce
+    ) {
+      state = next
+      wake()
+      return
+    }
+    flipping = !state.home && !next.home && next.open.length > state.open.length
     if (state.cards !== next.cards) {
       const token = ++generation
       textures.forEach((tex) => tex.dispose())

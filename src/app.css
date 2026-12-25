@@ -252,6 +252,12 @@ h1 {
   display: grid;
   place-items: center;
 }
+.slide:not([hidden]) {
+  position: absolute;
+  display: grid;
+  place-items: center;
+  will-change: transform;
+}
 #fallback img {
   position: absolute;
   width: min(33vw, 18svh, 205px);

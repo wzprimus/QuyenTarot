@@ -2,6 +2,7 @@ import { tiltControl } from './motion.js'
 import './app.css'
 import { sky } from './astrolabe.js'
 import { interpret, summary, positions } from './reading.js'
+import { CardRail, distance, spacing } from './rail.js'
 import {
   switchLayout,
   openPanel,
@@ -18,6 +19,7 @@ const panel = $('#panel'),
   hit = $('#hit'),
   sheet = $('#sheet')
 const EMPTY = []
+const rail = new CardRail()
 const motion = tiltControl($('#gl'))
 const meter = $('#meter')
 let showFPS = false
@@ -83,6 +85,34 @@ function state() {
     reduce,
   }
 }
+let flatFrame = 0
+function drawFlat() {
+  flatFrame = 0
+  if (updateScene || view === 'home' || !reading) return
+  const f = $('#fallback')
+  const step = spacing(f.clientWidth, f.clientHeight)
+  rail.sample(performance.now())
+  for (const slide of f.querySelectorAll('.slide')) {
+    const d = distance(
+      Number(slide.dataset.slot),
+      rail.position,
+      reading.cards.length,
+    )
+    const a = Math.abs(d)
+    slide.hidden = a > 1.8
+    if (!slide.hidden) {
+      slide.style.transform = `translate3d(${d * step}px,${a * step * 0.1}px,0) rotate(${d * 9}deg) scale(${1 - a * 0.055})`
+    }
+  }
+  if (rail.spring) wakeRail()
+}
+function wakeRail() {
+  if (rail.wake) rail.wake()
+  else if (!flatFrame) flatFrame = requestAnimationFrame(drawFlat)
+}
+window.addEventListener('resize', () => {
+  if (!updateScene) wakeRail()
+})
 function fallback() {
   const f = $('#fallback')
   if (updateScene) {
@@ -98,10 +128,15 @@ function fallback() {
       .join('')
     flatDeck(f, fan, 'home', reduce || !reading)
   } else {
-    const card = reading.cards[index],
-      visible = opened.includes(index)
-    const html = `<img class="face" src="${visible ? '/cards/' + card.id + '.webp' : '/back.webp'}" alt="" style="--r:${visible && card.reversed ? 180 : 0}deg;--x:0;--y:0">`
-    flatDeck(f, html, index + ':' + visible, reduce)
+    const html = reading.cards
+      .map((card, i) => {
+        const visible = opened.includes(i)
+        const url = visible ? '/cards/' + card.id + '.webp' : '/back.webp'
+        return `<div class="slide" data-slot="${i}"><img class="face" src="${url}" alt="" style="--r:${visible && card.reversed ? 180 : 0}deg;--x:0;--y:0"></div>`
+      })
+      .join('')
+    flatDeck(f, html, 'spread:' + opened.join(','), reduce)
+    wakeRail()
   }
 }
 function accent() {
@@ -124,7 +159,7 @@ function loseScene() {
   fallback()
 }
 import('./scene.js')
-  .then((m) => m.setup($('#gl'), loseScene))
+  .then((m) => m.setup($('#gl'), loseScene, rail))
   .then((fn) => {
     updateScene = fn
     scene()
@@ -283,6 +318,7 @@ function reset() {
   document.body.classList.remove('dealing')
   clearTimeout(timer)
   reading = null
+  rail.reset(0)
   opened = []
   index = 0
   view = 'home'
@@ -390,6 +426,7 @@ function total() {
   )
 }
 function home() {
+  rail.reset(index)
   clearTimeout(dealTimer)
   document.body.classList.remove('dealing')
   pending = false
@@ -404,7 +441,11 @@ function action(type, n) {
     home()
     return
   }
-  if (performance.now() < blockedUntil) return
+  if (
+    performance.now() < blockedUntil &&
+    (type !== 'go' || document.body.classList.contains('dealing'))
+  )
+    return
   if (type === 'guide') {
     guide(0)
     return
@@ -420,7 +461,10 @@ function action(type, n) {
   }
   const count = reading.cards.length
   if (type === 'go') {
-    index = (n + count) % count
+    const target = rail.target + distance(n, rail.target, count)
+    if (target !== rail.target)
+      rail.settle(target, 0, performance.now(), reduce)
+    index = ((target % count) + count) % count
   } else if (opened.includes(index)) {
     if (type === 'tap' && opened.length === count) total()
     else detail()
@@ -487,6 +531,7 @@ async function panelTap(target) {
       localStorage.setItem('reduce', String(reduce))
     } catch {}
     if (reduce) {
+      rail.reset(index)
       motion.stop()
       blockedUntil = 0
       for (const [el, track] of captions) el.textContent = track.text
@@ -506,9 +551,15 @@ async function panelTap(target) {
   meter.hidden = reduce || !showFPS || !updateScene
   guide(guideIndex)
 }
+function resumeRail() {
+  if (!rail.drag) return
+  rail.settle(rail.target, 0, performance.now(), reduce)
+  wakeRail()
+}
 function cancel() {
   clearTimeout(hold)
   gesture = null
+  resumeRail()
 }
 // A second finger also cancels any pending card tap, swipe or hold.
 function blockPinch(e) {
@@ -538,29 +589,71 @@ function down(e) {
     id: e.pointerId,
     target: e.target,
     el,
+    axis: null,
   })
   el.setPointerCapture(e.pointerId)
+  if (
+    el === hit &&
+    view === 'reading' &&
+    !document.body.classList.contains('dealing')
+  ) {
+    const host = $('#gl')
+    rail.begin(
+      e.clientX,
+      e.timeStamp,
+      spacing(host.clientWidth, host.clientHeight),
+    )
+  }
   if (el === hit)
     hold = setTimeout(() => {
       if (gesture === g) {
-        gesture = null
+        cancel()
         action('guide')
       }
     }, 580)
 }
 function move(e) {
-  if (
-    gesture?.id === e.pointerId &&
-    Math.hypot(e.clientX - gesture.x, e.clientY - gesture.y) > 10
-  )
+  const g = gesture
+  if (!g || g.id !== e.pointerId) return
+  const dx = Math.abs(e.clientX - g.x),
+    dy = Math.abs(e.clientY - g.y)
+  if (!g.axis && Math.max(dx, dy) >= 6) {
+    g.axis = dx > dy ? 'x' : 'y'
     clearTimeout(hold)
+    if (g.axis === 'y') resumeRail()
+  }
+  if (g.axis === 'x' && rail.drag) {
+    rail.move(e.clientX, e.timeStamp)
+    wakeRail()
+  }
 }
 function up(e) {
   const g = gesture
   if (!g || g.id !== e.pointerId) return
-  cancel()
+  move(e)
   const dx = e.clientX - g.x,
     dy = e.clientY - g.y
+  if (g.axis === 'x' && rail.drag) {
+    const target = rail.release(
+      e.clientX,
+      e.timeStamp,
+      performance.now(),
+      reduce,
+    )
+    cancel()
+    wakeRail()
+    if (distance(target, index, reading.cards.length) !== 0)
+      action('go', target)
+    return
+  }
+  if (!g.axis && rail.drag?.caught) {
+    // A touch that stops a fast glide must not also turn a card over.
+    const nearest = Math.round(rail.position)
+    cancel()
+    if (nearest !== rail.target) action('go', nearest)
+    return
+  }
+  cancel()
   const tap = Math.max(Math.abs(dx), Math.abs(dy)) < 16
   const horizontal = Math.abs(dx) > Math.abs(dy)
   if (g.el === panel) {
@@ -574,19 +667,19 @@ function up(e) {
   if (tap) {
     const rect = hit.getBoundingClientRect(),
       x = (e.clientX - rect.left) / rect.width
-    if (view === 'reading' && x < 0.19 && index > 0) action('go', index - 1)
-    else if (view === 'reading' && x > 0.81 && index < reading.cards.length - 1)
-      action('go', index + 1)
+    if (view === 'reading' && x < 0.19) action('go', index - 1)
+    else if (view === 'reading' && x > 0.81) action('go', index + 1)
     else action('tap')
-  } else if (horizontal && Math.abs(dx) > 26)
-    action('go', index - Math.sign(dx))
-  else if (!horizontal && Math.abs(dy) > 26) action(dy < 0 ? 'up' : 'home')
+  } else if (g.axis === 'y' && Math.abs(dy) > 26) action(dy < 0 ? 'up' : 'home')
 }
 for (const el of [hit, panel]) {
   el.addEventListener('pointerdown', down)
   el.addEventListener('pointermove', move)
   el.addEventListener('pointerup', up)
   el.addEventListener('pointercancel', cancel)
+  el.addEventListener('lostpointercapture', (e) => {
+    if (gesture?.id === e.pointerId) cancel()
+  })
   el.addEventListener('contextmenu', (e) => e.preventDefault())
 }
 hit.onclick = (e) => {

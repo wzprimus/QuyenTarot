@@ -92,6 +92,13 @@ main {
   z-index: 2;
   pointer-events: none;
 }
+.departing {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  text-align: center;
+  z-index: 3;
+}
 #headline {
   padding-top: clamp(10px, 3.5svh, 50px);
 }
@@ -185,6 +192,7 @@ h1 {
   aspect-ratio: 1;
 }
 #wheel {
+  transition: opacity 550ms ease;
   opacity: 0.87;
   mask-image: linear-gradient(#000 20%, #000b 75%, #0006);
   filter: drop-shadow(0 0 6px #ffc65d96);
@@ -237,7 +245,12 @@ h1 {
 }
 #fallback {
   perspective: 900px;
-  transition: opacity 0.2s;
+}
+.flatDeck {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
 }
 #fallback img {
   position: absolute;
@@ -251,12 +264,10 @@ h1 {
   transition:
     transform 0.7s,
     opacity 0.5s;
-  animation: show 0.6s both;
 }
 #fallback img.face {
   width: min(46vw, 22svh, 230px);
   aspect-ratio: 1/1.72;
-  animation: flip 0.65s;
 }
 #controls {
   padding: 0 20px clamp(9px, 2.7svh, 36px);
@@ -335,7 +346,9 @@ body:not(.reading) #controls {
   height: var(--dot);
   box-shadow: 0 0 0 1px #c0cbe6;
   transform: rotate(45deg);
-  transition: background-color 260ms, box-shadow 260ms;
+  transition:
+    background-color 260ms,
+    box-shadow 260ms;
 }
 .progress .done {
   background: var(--gold);
@@ -352,8 +365,9 @@ body:not(.reading) #controls {
   width: 11px;
   height: 11px;
   border: 1px solid var(--gold);
-  transform: translateX(calc(var(--index) * (var(--dot) + var(--gap)))) rotate(45deg);
-  transition: transform 490ms cubic-bezier(.35,0,.18,1);
+  transform: translateX(calc(var(--index) * (var(--dot) + var(--gap))))
+    rotate(45deg);
+  transition: transform 490ms cubic-bezier(0.35, 0, 0.18, 1);
 }
 .message {
   /* Keep the indicator and WebGL surface still across 1–3 lines of text. */
@@ -385,17 +399,21 @@ body:not(.reading) #controls {
   max-height: 86dvh;
   cursor: pointer;
 }
-#panel[open] {
-  animation: unfold 0.32s ease-out;
-}
-@keyframes unfold {
-  from {
-    opacity: 0;
-    transform: perspective(900px) rotateY(-35deg) scale(0.87);
-  }
-}
 #panel::backdrop {
+  background: transparent;
+}
+#veil {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  pointer-events: none;
   background: #01051bc7;
+  opacity: 0;
+  transition: opacity 230ms ease-in-out;
+}
+#veil.visible {
+  opacity: 1;
+  transition-duration: 320ms;
 }
 #sheet {
   padding: 13px clamp(15px, 4.4vw, 26px) 22px;
@@ -408,6 +426,23 @@ body:not(.reading) #controls {
 }
 #panel[data-kind='guide'] #sheet {
   touch-action: none;
+  display: grid;
+  align-items: center;
+  height: min(410px, 78dvh);
+  overflow: hidden;
+}
+#panel[data-kind='guide'] .page {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+.page.outgoing {
+  pointer-events: none;
+}
+@media (max-height: 550px) {
+  #panel[data-kind='guide'] #sheet {
+    overflow-y: auto;
+    touch-action: pan-y;
+  }
 }
 #sheet h2 {
   font: 600 32px/1.15 var(--serif);
@@ -476,32 +511,12 @@ body:not(.reading) #controls {
   pointer-events: auto;
 }
 
-#headline > *,
-#controls > .message,
-.phases {
-  animation: appear 0.5s ease-out backwards;
-}
 .progress {
   transition: opacity 360ms ease;
 }
 @keyframes turn {
   to {
     transform: rotate(360deg);
-  }
-}
-@keyframes rise {
-  from {
-    transform: translateY(100%);
-  }
-}
-@keyframes show {
-  from {
-    opacity: 0;
-  }
-}
-@keyframes flip {
-  from {
-    transform: rotateY(-90deg);
   }
 }
 @keyframes appear {
@@ -607,7 +622,7 @@ body:not(.reading) #controls {
   font-variant-numeric: tabular-nums;
   padding: 3px 9px;
 }
-body:has(dialog[open]) #frame * {
+body:has(dialog[open]) #wheel svg {
   animation-play-state: paused;
 }
 @media (max-height: 730px) {
@@ -633,10 +648,10 @@ body:has(dialog[open]) #frame * {
 }
 .arriving #welcome {
   visibility: visible;
-  animation: welcomeOut 0.4s 1.09s both ease-in;
+  animation: welcomeOut 0.56s 1.04s both ease-in-out;
 }
 .arriving #frame {
-  animation: awaken 0.78s 1.39s both ease-out;
+  animation: awaken 0.85s 1.28s both ease-out;
 }
 .seal {
   position: relative;
@@ -752,13 +767,7 @@ body:has(dialog[open]) #frame * {
 .lite #wheel {
   filter: none;
 }
-.lite #fallback img {
-  animation: show 0.55s ease-out both;
-}
-.lite #fallback .face {
-  animation: flip 0.48s ease-out;
-}
-.lite.dealing #fallback .face {
+.lite.dealing .flatDeck:last-child .face {
   animation: floatIn 1.85s both;
 }
 @keyframes floatIn {

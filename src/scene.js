@@ -144,6 +144,8 @@ export async function setup(host, onFail) {
   const meter = document.querySelector('#meter')
   let started = 0
   let starved = 0
+  let pausedAt = 0
+  let pausedTime = 0
   function report() {
     const name = profiles[budget.level].name
     host.dataset.level = name
@@ -185,10 +187,15 @@ export async function setup(host, onFail) {
   })
   observer.observe(host)
   resize()
+  // Reuse the five meshes nearest the current card, including the far end
+  // of a ten-card spread, when gathering the cards back into the fan.
+  function fanStart() {
+    return Math.max(0, Math.min(state.index - 2, state.cards.length - 5))
+  }
   function poses(i, ms) {
     const flip = state.open.includes(i) ? PI : 0
     if (state.home) {
-      const j = i - 2,
+      const j = i - fanStart() - 2,
         a = Math.abs(j)
       return [
         j * 0.345,
@@ -249,7 +256,12 @@ export async function setup(host, onFail) {
     }
     const { home, reduce, deal } = state,
       ms = reduce ? 3000 : t - change
-    const time = reduce ? 0 : t / 1000
+    // Resume ambient drift from the frame underneath the dialog.
+    if (pausedAt) {
+      pausedTime += t - pausedAt
+      pausedAt = 0
+    }
+    const time = reduce ? 0 : (t - pausedTime) / 1000
     const smoothing = 1 - Math.exp(-Math.max(1, dt || 16) / 88)
     tiltX = reduce ? 0 : tiltX + (pointerX + deviceX - tiltX) * smoothing
     tiltY = reduce ? 0 : tiltY + (pointerY + deviceY - tiltY) * smoothing
@@ -269,14 +281,15 @@ export async function setup(host, onFail) {
     for (const c of cards) {
       const i = c.index,
         m = c.mesh
-      m.visible = i < (home ? 5 : state.cards.length)
+      m.visible = home
+        ? i >= fanStart() && i < fanStart() + 5
+        : i < state.cards.length
       if (!m.visible) continue
       let dest = poses(i, ms)
       if (old[i] && ms < 620)
         dest[3] += 2 * PI * Math.round((old[i][3] - dest[3]) / (2 * PI))
       let k = ease(ms / (deal ? 365 : 620))
       let pose = old[i] && k < 1 ? mix(old[i], dest, k) : dest
-      const [x, y, z, rz, ry, scale, ratio, power] = pose
       if (intro) {
         const fan = ease(
           (t -
@@ -288,6 +301,7 @@ export async function setup(host, onFail) {
         pose = mix([0, -0.13, -i * 0.03, -0.1, 0, 0.74, 1.55, 0.9], pose, fan)
       }
       c.pose = pose
+      const [x, y, z, rz, ry, scale, ratio, power] = pose
       const lift = !deal && k < 1 ? Math.sin(PI * k) : 0
       m.scale.set(unit * scale, unit * scale * ratio, 1)
       m.position.set(
@@ -332,6 +346,7 @@ export async function setup(host, onFail) {
     }
     last = t
     if (!reduce && (!overlay.open || moving)) wake()
+    else pausedAt = t
   }
   function wake() {
     if (!frame && !disabled) frame = requestAnimationFrame(render)

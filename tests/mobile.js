@@ -124,6 +124,7 @@ try {
   await pinch(p, 422)
   assert.ok(await p.locator('#panel[open]').isVisible())
   await p.tap('#sheet h2')
+  await p.waitForSelector('#panel[open]', { state: 'hidden' })
   await swipe(p, '#hit', -120, 0)
   await sleep(660)
   await p.tap('#hit')

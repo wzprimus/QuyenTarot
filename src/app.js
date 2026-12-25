@@ -2,6 +2,13 @@ import { tiltControl } from './motion.js'
 import './app.css'
 import { sky } from './astrolabe.js'
 import { interpret, summary, positions } from './reading.js'
+import {
+  switchLayout,
+  openPanel,
+  closePanel,
+  isClosing,
+  flatDeck,
+} from './transitions.js'
 
 const $ = (s) => document.querySelector(s)
 for (const event of ['selectstart', 'copy', 'cut']) {
@@ -38,6 +45,30 @@ function finishIntro() {
   document.body.classList.remove('arriving')
   $('#welcome')?.remove()
 }
+function skipIntro() {
+  const welcome = $('#welcome')
+  if (!welcome || welcome.dataset.skipping) return
+  if (reduce || !welcome.animate) return finishIntro()
+  welcome.dataset.skipping = 'true'
+  // Continue from the current reveal rather than jumping to its end.
+  for (const el of [welcome, $('#frame')]) {
+    const style = getComputedStyle(el)
+    const from = { opacity: style.opacity, transform: style.transform }
+    el.getAnimations().forEach((a) => a.cancel())
+    const to =
+      el === welcome
+        ? { opacity: 0, transform: 'translateY(-54%) scale(1.04)' }
+        : { opacity: 1, transform: 'none' }
+    el.animate([from, to], {
+      duration: 265,
+      easing: 'ease-out',
+      fill: 'both',
+    }).onfinish = () => {
+      if (el === welcome) finishIntro()
+      else el.getAnimations().forEach((a) => a.cancel())
+    }
+  }
+}
 if (!reduce) {
   document.body.classList.add('arriving')
   document.body.dataset.arrival = String(performance.now())
@@ -58,17 +89,19 @@ function fallback() {
     f.replaceChildren()
     return
   }
-  if (view === 'home')
-    f.innerHTML = [-2, -1, 0, 1, 2]
+  if (view === 'home') {
+    const fan = [-2, -1, 0, 1, 2]
       .map(
         (i) =>
           `<img alt="" src="/back.webp" style="--r:${i * 16}deg;--x:${i * 34}%;--y:${i * i * 4}%;z-index:${3 - Math.abs(i)}">`,
       )
       .join('')
-  else {
+    flatDeck(f, fan, 'home', reduce || !reading)
+  } else {
     const card = reading.cards[index],
       visible = opened.includes(index)
-    f.innerHTML = `<img class="face" src="${visible ? '/cards/' + card.id + '.webp' : '/back.webp'}" alt="" style="--r:${visible && card.reversed ? 180 : 0}deg;--x:0;--y:0">`
+    const html = `<img class="face" src="${visible ? '/cards/' + card.id + '.webp' : '/back.webp'}" alt="" style="--r:${visible && card.reversed ? 180 : 0}deg;--x:0;--y:0">`
+    flatDeck(f, html, index + ':' + visible, reduce)
   }
 }
 function accent() {
@@ -130,7 +163,10 @@ function caption(el, text, delay = 0) {
     return
   }
   const style = track && getComputedStyle(el)
-  const from = { opacity: style?.opacity ?? '1', transform: style?.transform ?? 'none' }
+  const from = {
+    opacity: style?.opacity ?? '1',
+    transform: style?.transform ?? 'none',
+  }
   track?.animation.cancel()
   const next = { text, leaving: false }
   captions.set(el, next)
@@ -174,10 +210,13 @@ function caption(el, text, delay = 0) {
     enter(0)
   }
 }
-function paint(deal = false) {
+function paint(deal = false, instant = false) {
   const home = view === 'home',
     cards = reading?.cards || EMPTY
-  const headline = $('#headline'), controls = $('#controls')
+  const headline = $('#headline'),
+    controls = $('#controls')
+  const switching = document.body.classList.contains('reading') === home
+  const enter = switching && switchLayout(home, instant || reduce)
   document.body.classList.toggle('reading', !home)
   if (home) {
     stopCaptions()
@@ -203,7 +242,9 @@ function paint(deal = false) {
     const title = open ? card.name : 'Thông điệp hôm nay'
     const sub = open
       ? card.en + ' · ' + (card.reversed ? 'Ngược' : 'Xuôi')
-      : deal ? 'Đang chia ' + count + ' lá bài…' : 'Dành cho Phùng Văn Quyền'
+      : deal
+        ? 'Đang chia ' + count + ' lá bài…'
+        : 'Dành cho Phùng Văn Quyền'
     const meaning = open ? card.meaning : ''
     hit.setAttribute(
       'aria-label',
@@ -213,7 +254,7 @@ function paint(deal = false) {
           ? 'Đọc lời giải ' + card.name
           : 'Lật lá ' + (index + 1),
     )
-    if (!$('.progress')) {
+    if (!controls.querySelector('.progress')) {
       headline.innerHTML = `<div class="line">${line}</div><h1>${title}</h1><p class="sub">${sub}</p>`
       controls.innerHTML = `<div class="progress" aria-hidden="true">${'<i></i>'.repeat(count)}</div><p class="message" aria-live="polite">${meaning}</p>`
     } else {
@@ -222,7 +263,7 @@ function paint(deal = false) {
       caption($('#headline .sub'), sub, 55)
       caption($('#controls .message'), meaning, 75)
     }
-    const progress = $('.progress')
+    const progress = controls.querySelector('.progress')
     progress.style.setProperty('--index', index)
     Array.from(progress.children).forEach((dot, i) => {
       dot.classList.toggle('done', opened.includes(i))
@@ -230,6 +271,7 @@ function paint(deal = false) {
     })
   }
   scene(deal)
+  if (enter) enter()
 }
 
 function valid() {
@@ -245,9 +287,9 @@ function reset() {
   index = 0
   view = 'home'
   blockedUntil = 0
-  if (panel.open) panel.close()
+  closePanel(true)
   sheet.replaceChildren()
-  paint()
+  paint(false, true)
 }
 async function sync() {
   const ticket = ++sequence
@@ -315,17 +357,14 @@ function startReading() {
       }
     }, 1890)
 }
-function show(title, html, kind) {
-  sheet.innerHTML =
+function show(title, html, kind, direction = 0) {
+  const markup =
     '<div class="ornament" aria-hidden="true">✦</div><h2 id="dialogTitle">' +
     title +
     '</h2>' +
     html
 
-  panel.dataset.kind = kind
-  if (!panel.open) panel.showModal()
-  sheet.scrollTop = 0
-  sheet.focus({ preventScroll: true })
+  openPanel(markup, kind, direction, reduce)
 }
 function detail() {
   const c = current()
@@ -356,11 +395,11 @@ function home() {
   pending = false
   blockedUntil = 0
   view = 'home'
-  panel.close()
+  closePanel(reduce)
   paint()
 }
 function action(type, n) {
-  finishIntro()
+  skipIntro()
   if (type === 'home') {
     home()
     return
@@ -398,6 +437,7 @@ function action(type, n) {
 // tap to turn a preference over, swipe down to return to the spread.
 let guideIndex = 0
 function guide(page, warning = '') {
+  const direction = Math.sign(page - guideIndex)
   const level = $('#gl').dataset.level
   const pages = [
     [
@@ -426,17 +466,19 @@ function guide(page, warning = '') {
       pages.length +
       '</p>',
     'guide',
+    direction,
   )
 }
 async function panelTap(target) {
+  if (isClosing()) return
   if (panel.dataset.kind !== 'guide') {
     const id = target?.dataset.index
-    panel.close()
+    closePanel(reduce)
     if (id !== undefined) action('go', Number(id))
     return
   }
   if (guideIndex === 0) {
-    panel.close()
+    closePanel(reduce)
     return
   }
   if (guideIndex === 1) {
@@ -488,7 +530,7 @@ function down(e) {
   if (!e.isPrimary || e.button !== 0) return
   cancel()
   const el = e.currentTarget
-  if (el === hit) finishIntro()
+  if (el === hit) skipIntro()
   if (el === panel && e.target === panel) return
   const g = (gesture = {
     x: e.clientX,
@@ -525,7 +567,7 @@ function up(e) {
     if (tap) panelTap(g.target)
     else if (panel.dataset.kind === 'guide') {
       if (horizontal && Math.abs(dx) > 28) guide(guideIndex - Math.sign(dx))
-      else if (dy > 30) panel.close()
+      else if (dy > 30) closePanel(reduce)
     }
     return
   }
@@ -549,6 +591,10 @@ for (const el of [hit, panel]) {
 }
 hit.onclick = (e) => {
   if (e.detail === 0 && !panel.open) action('tap')
+}
+panel.oncancel = (event) => {
+  event.preventDefault()
+  closePanel(reduce)
 }
 panel.onclose = () => {
   if (!panel.open) {
@@ -588,7 +634,7 @@ document.addEventListener('keydown', (e) => {
   const dir = key === 'ArrowRight' ? 1 : key === 'ArrowLeft' ? -1 : 0
   if (panel.open) {
     if (dir) guide(guideIndex + dir)
-    else if (key === 'Escape' || key === 'ArrowDown') panel.close()
+    else if (key === 'Escape' || key === 'ArrowDown') closePanel(reduce)
     else if (key === 'Enter' || key === ' ') panelTap()
   } else if (dir) action('go', index + dir)
   else if (key === 'h' || key === 'H') action('guide')
@@ -600,7 +646,7 @@ document.addEventListener('visibilitychange', cancel)
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) {
     document.body.style.visibility = 'hidden'
-    panel.close()
+    closePanel(true)
   } else {
     if (!valid()) reset()
     document.body.style.visibility = ''

@@ -108,6 +108,20 @@ try {
   })
   await p.waitForSelector('#welcome', { state: 'detached' })
   await snap(p, 'today')
+  const temple = p.locator('#temple')
+  const stars = p.locator('.constellations')
+  assert.match(
+    await temple.evaluate((el) => getComputedStyle(el).backgroundImage),
+    /temple\.webp/,
+  )
+  const initialSky = await stars.evaluate(
+    (el) => getComputedStyle(el).transform,
+  )
+  await p.waitForTimeout(160)
+  assert.notEqual(
+    await stars.evaluate((el) => getComputedStyle(el).transform),
+    initialSky,
+  )
   await pinch(p, 120)
   await pinch(p, 422)
   assert.ok(await p.locator('.phases').isVisible())
@@ -121,10 +135,18 @@ try {
   await swipe(p, '#hit', 0, -96)
   await p.waitForSelector('#panel[open]')
   await snap(p, 'notes')
+  assert.equal(
+    await stars.evaluate((el) => getComputedStyle(el).animationPlayState),
+    'paused',
+  )
   await pinch(p, 422)
   assert.ok(await p.locator('#panel[open]').isVisible())
   await p.tap('#sheet h2')
   await p.waitForSelector('#panel[open]', { state: 'hidden' })
+  assert.equal(
+    await stars.evaluate((el) => getComputedStyle(el).animationPlayState),
+    'running',
+  )
   await swipe(p, '#hit', -120, 0)
   await sleep(660)
   await p.tap('#hit')
@@ -169,6 +191,12 @@ try {
     await q.goto(base, { waitUntil: 'networkidle' })
     assert.equal(await q.locator('#welcome').count(), 0)
     await snap(q, 'home' + n)
+    assert.equal(
+      await q
+        .locator('#temple')
+        .evaluate((el) => el.getAnimations({ subtree: true }).length),
+      0,
+    )
     await q.tap('#hit')
     assert.equal(await q.locator('.progress i').count(), n)
     for (let i = 0; i < n; i++) {
@@ -187,7 +215,9 @@ try {
         touchPoints: [{ x: width / 2, y: height * 0.6 - i * 12 }],
       })
     }
-    await q.waitForFunction(() => document.querySelector('#sheet').scrollTop > 0)
+    await q.waitForFunction(
+      () => document.querySelector('#sheet').scrollTop > 0,
+    )
     await q.waitForTimeout(150)
     await touch.send('Input.dispatchTouchEvent', {
       type: 'touchEnd',

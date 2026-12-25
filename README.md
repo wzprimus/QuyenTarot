@@ -10,7 +10,9 @@ Màn hình chào hiện khi mở trang. Giao diện không có nút hay chú th�
 - Khi đã lật hết, chạm lá bất kỳ để xem tổng kết. Chạm hình thu nhỏ để trở lại lá tương ứng. Chạm vào phần chữ để đóng lời giải. Vuốt xuống trên lá bài để về trang chính.
 - Nhấn giữ bộ bài để mở thẻ thông tin. Vuốt ngang qua các thẻ cài đặt và chạm thẻ để đổi tùy chọn. Vuốt xuống để đóng. Chế độ nghiêng cần HTTPS và cảm biến được cấp quyền. Chế độ giảm chuyển động bỏ qua màn chào.
 
-Three.js vẽ mặt bài, ánh kim và sao bằng GPU của thiết bị. Nền có một vòng hoàng đạo và một lớp sao thưa. Hệ thống theo dõi thời gian giữa các khung hình, giảm tải khi chậm và tăng trở lại khi ổn định. Mục tiêu là 60 FPS. Tốc độ thực tế phụ thuộc trình duyệt, nhiệt độ và thiết bị.
+Three.js vẽ mặt bài, ánh kim và sao bằng GPU của thiết bị. Nền đền vũ trụ dùng ảnh `public/temple.webp`. Các lớp sao, tinh vân, đài lửa và ánh phản chiếu chuyển động trong `src/temple.css`. Nền dịch chuyển nhẹ khi vuốt bài hoặc bật cảm biến nghiêng. Hoạt ảnh nền tạm dừng khi mở bảng đọc và tắt khi bật Giảm chuyển động.
+
+Hệ thống theo dõi thời gian giữa các khung hình, giảm tải khi chậm và tăng trở lại khi ổn định. Mục tiêu là 60 FPS. Tốc độ thực tế phụ thuộc trình duyệt, nhiệt độ và thiết bị.
 
 | Mức | Số sao động | Tỷ lệ điểm ảnh tối đa | Số điểm ảnh 3D tối đa |
 | --- | ---: | ---: | ---: |

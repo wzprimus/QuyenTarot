@@ -1,6 +1,7 @@
 import { tiltControl } from './motion.js'
 import './app.css'
 import { sky } from './astrolabe.js'
+import { temple } from './temple.js'
 import { interpret, summary, positions } from './reading.js'
 import { CardRail, distance, spacing } from './rail.js'
 import {
@@ -43,6 +44,7 @@ try {
   reduce = JSON.parse(localStorage.getItem('reduce') ?? String(reduce))
 } catch {}
 sky()
+temple(hit, $('#gl'))
 function finishIntro() {
   document.body.classList.remove('arriving')
   $('#welcome')?.remove()

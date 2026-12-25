@@ -1,6 +1,7 @@
 @import '@fontsource/cormorant-garamond/600.css';
 @import '@fontsource/be-vietnam-pro/400.css';
 @import '@fontsource/be-vietnam-pro/600.css';
+@import './temple.css';
 :root {
   color-scheme: dark;
   --gold: #ffda96;
@@ -32,20 +33,6 @@ body {
 #hit:focus-visible {
   outline: 2px solid var(--gold);
   outline-offset: 3px;
-}
-#sky {
-  position: fixed;
-  inset: 0;
-  background:
-    linear-gradient(
-      #02061940,
-      transparent 35%,
-      transparent 71%,
-      #01041ba6 93%,
-      #010516ec
-    ),
-    url(/sky.webp) center/100% 100%;
-  z-index: -1;
 }
 #frame {
   width: min(100%, 660px);
@@ -220,7 +207,7 @@ h1 {
   top: 87%;
   width: min(77%, 360px);
   height: 20%;
-  opacity: 0.7;
+  opacity: 0.22;
   background: radial-gradient(
     ellipse at center,
     #ffdb9a55 0%,
@@ -539,14 +526,6 @@ body:not(.reading) #controls {
 }
 
 @media (min-aspect-ratio: 4/5) {
-  #sky {
-    background-size:
-      100% 100%,
-      100% 130%;
-    background-position:
-      center,
-      center 69%;
-  }
   #frame {
     overflow: clip;
   }
@@ -586,11 +565,11 @@ body:not(.reading) #controls {
 }
 #wheel {
   filter: none;
-  opacity: 0.66;
+  opacity: 0.52;
   mask-image: linear-gradient(#000 10%, #0009 51%, #0004 100%);
 }
 .reading #wheel {
-  opacity: 0.46;
+  opacity: 0.29;
 }
 #aura {
   opacity: 0.36;
@@ -600,19 +579,6 @@ body:not(.reading) #controls {
     #6866b432 34%,
     transparent 63%
   );
-}
-#sky:after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    180deg,
-    #0307190d 10%,
-    #03081933 37%,
-    #03071938 66%,
-    #0407193a 88%
-  );
-  pointer-events: none;
 }
 #meter {
   position: absolute;

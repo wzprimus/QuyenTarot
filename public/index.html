@@ -13,13 +13,25 @@
     />
     <title>Quyền Tarot · Tarot hôm nay</title>
     <link rel="icon" href="/mark.svg" />
-    <link rel="preload" as="image" href="/sky.webp" />
+    <link rel="preload" as="image" href="/temple.webp" />
     <link rel="preload" as="image" href="/back.webp" />
     <link rel="stylesheet" href="/app.css" />
     <script type="module" src="/app.js"></script>
   </head>
   <body>
-    <div id="sky"></div>
+    <div id="sky" aria-hidden="true">
+      <div id="temple">
+        <div class="firmament">
+          <div class="nebula"></div>
+          <div class="constellations"></div>
+          <i class="meteor"></i>
+        </div>
+        <div class="moonlight"></div>
+        <div class="dawn"></div>
+        <div class="brazier west"><i></i><b></b></div>
+        <div class="brazier east"><i></i><b></b></div>
+      </div>
+    </div>
     <div id="welcome" aria-hidden="true">
       <div class="seal"><i></i><img src="/mark.svg" alt="" /></div>
       <div class="salute">Chào Quyền</div>

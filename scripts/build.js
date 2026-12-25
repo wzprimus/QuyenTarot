@@ -11,7 +11,10 @@ import {
 import { gzipSync } from 'node:zlib'
 
 if (existsSync('dist')) rmSync('dist', { recursive: true })
-cpSync('public', 'dist', { recursive: true })
+cpSync('public', 'dist', {
+  recursive: true,
+  filter: (src) => !src.endsWith('sky.webp'),
+})
 for (let i = 0; i < 78; i++)
   if (!existsSync('dist/cards/' + i + '.webp')) throw Error('Missing card ' + i)
 for (const font of ['cormorant-garamond', 'be-vietnam-pro'])
@@ -26,7 +29,7 @@ await build({
   bundle: true,
   format: 'esm',
   splitting: true,
-  external: ['/sky.webp'],
+  external: ['/temple.webp'],
   loader: { '.woff2': 'file', '.woff': 'file' },
   target: 'es2020',
   minify: true,
